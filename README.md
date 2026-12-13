@@ -65,11 +65,19 @@ python wa7600.py rec 22414323 # 復号した TS を stdout へ
 ```yaml
 - name: WA-7600
   types: [GR, BS, CS]
-  command: python /app/wa7600.py rec %channel%
+  command: curl -sfN "http://127.0.0.1:47622/<channel>.ts"
   isDisabled: false
 ```
 
-`channel` には HCHANNEL の ID が入ります。DR モード（`profile=0`）のみ使います。
+`channel` には HCHANNEL の ID が入ります。DR モード（`profile=0`）のみ使います。`<channel>` は Mirakurun が置換します（`%channel%` ではない）。
+
+`serve` は同時接続を `WA7600_TUNERS`（既定 1）に制限し、切断後 `WA7600_COOLDOWN` 秒（既定 8）待ってから次を受けます。
+
+## 制限
+
+- STB は同時 1 セッションで、切断後しばらく次の配信を受け付けないことがあります。Mirakurun のサービススキャンのタイムアウトは既定 20 秒では足りないため、フォーク側で 90 秒に延ばしています
+- ストリームに EIT が含まれないため、EPG（番組表）は空です。視聴とチャンネル指定の受信はできます
+- NIT / SDT / PAT は `serve` が合成しています。サービス名は ARIB 文字符号で入れています
 
 `docker-dtv-aio-server` への組み込みは別リポジトリ側で行います。
 
