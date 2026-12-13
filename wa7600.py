@@ -70,13 +70,16 @@ def channels() -> None:
                 print(f'- name: "{name}"\n  type: {groups[title]}\n  channel: "{hchannel}"')
 
 
-async def rec(hchannel: str) -> None:
+def load_credentials() -> DeviceCredentials:
     env = dict(line.strip().split("=", 1) for line in open(CREDENTIALS))
-    credentials = DeviceCredentials(
+    return DeviceCredentials(
         certificate=bytes.fromhex(env["PYDTCPIP_CERTIFICATE"]),
         private_key=bytes.fromhex(env["PYDTCPIP_PRIVATE_KEY"]),
     )
-    output = sys.stdout.buffer
+
+
+async def stream(hchannel: str, write) -> None:
+    """192 バイト M2TS を 188 バイト TS に直して write に渡す。"""
     buffer = bytearray()
 
     async def on_data(chunk: bytes) -> None:
@@ -86,7 +89,8 @@ async def rec(hchannel: str) -> None:
                 # パケット境界を探す (4 バイトヘッダ + 0x47 が 192 間隔で 3 回)
                 start = next(
                     (
-                        i for i in range(len(buffer) - 388)
+                        i
+                        for i in range(len(buffer) - 388)
                         if buffer[i + 4] == buffer[i + 196] == buffer[i + 388] == 0x47
                     ),
                     None,
@@ -95,27 +99,63 @@ async def rec(hchannel: str) -> None:
                     del buffer[:-192 * 3]
                     return
                 del buffer[:start]
-            output.write(bytes(buffer[4:192]))
+            await write(bytes(buffer[4:192]))
             del buffer[:192]
 
-    async with DTCPClient(credentials, timeout=15) as client:
+    async with DTCPClient(load_credentials(), timeout=15) as client:
         await client.stream(url_of(hchannel), on_data)
+
+
+async def rec(hchannel: str) -> None:
+    async def write(data: bytes) -> None:
+        sys.stdout.buffer.write(data)
+
+    await stream(hchannel, write)
+
+
+async def serve() -> None:
+    from aiohttp import web
+
+    semaphore = asyncio.Semaphore(int(os.environ.get("WA7600_TUNERS", "1")))
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        response = web.StreamResponse(headers={"Content-Type": "video/mp2t"})
+        await response.prepare(request)
+        async with semaphore:
+            try:
+                await stream(request.match_info["hchannel"], response.write)
+            except (ConnectionResetError, asyncio.CancelledError):
+                pass
+        return response
+
+    app = web.Application()
+    app.router.add_get("/{hchannel:[0-9]+}.ts", handler)
+    app.router.add_get("/health", lambda _: web.Response(text="ok"))
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.environ.get("WA7600_HTTP_PORT", "47622"))
+    await web.TCPSite(runner, "0.0.0.0", port).start()
+    print(f"listening on {port}")
+    await asyncio.Event().wait()
 
 
 def main() -> None:
     if HOST is None:
         sys.exit("WA7600_HOST is required")
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("channels", "rec"))
+    parser.add_argument("mode", choices=("channels", "rec", "serve"))
     parser.add_argument("hchannel", nargs="?")
     args = parser.parse_args()
     if args.mode == "channels":
         channels()
-    else:
-        try:
+        return
+    try:
+        if args.mode == "rec":
             asyncio.run(rec(args.hchannel))
-        except BrokenPipeError:
-            pass
+        else:
+            asyncio.run(serve())
+    except BrokenPipeError:
+        pass
 
 
 if __name__ == "__main__":
