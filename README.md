@@ -16,7 +16,7 @@ HUMAX **WA-7600**（J:COM の Smart J:COM Box）が LAN に出す **DTCP-IP 配�
 - クライアントは **STB と同じ L2（192.168.0.0/24 側）** に置く必要がある
   - 別セグメント（ルータ越し）だと、SSDP の M-SEARCH が届かず、メディアの 9000 も TCP は受けるが応答しない
   - ルータの NAT 越しでも AKE 自体は成功するため、認証だけでは切り分けられない
-- Python 3.13 以上と [pydtcpip](https://github.com/tsukumijima/pydtcpip) が必要
+- [uv](https://docs.astral.sh/uv/) が必要（Python 3.13 以上と [pydtcpip](https://github.com/tsukumijima/pydtcpip) は uv が入れる）
 - DTCP-IP の証明書ペア（88 バイト証明書 + 20 バイト秘密鍵）が必要。**本リポジトリには含めない**ので、次の形式の env ファイルを自分で用意する
 
 ```dotenv
@@ -26,58 +26,51 @@ PYDTCPIP_PRIVATE_KEY=<秘密鍵の hex>
 
 ## 使い方
 
-```bash
-uv venv && uv pip install pydtcpip
-```
-
-STB の ContentDirectory を Browse して、`res` の URL を取ります（`pydtcpip discover` などでも可）。URL は次の形です。
-
-```
-http://192.168.0.96:9000/web/tuner/HCHANNEL:<id>.ts?profile=0?CONTENTPROTECTIONTYPE=DTCP1&DTCP1HOST=192.168.0.96&DTCP1PORT=9001
-```
-
-その URL を `pull.py` に渡すと、復号しながら `sample.m2ts` に保存します。
-
-```bash
-python pull.py "<res の URL>" credentials.env 6000000
-```
-
-出力は 4 バイトの ATS ヘッダ付き（192 バイト周期）です。188 バイト TS にするには先頭 4 バイトを捨てます。
-
-```bash
-python -c "d=open('sample.m2ts','rb').read();open('out.ts','wb').write(b''.join(d[i+4:i+192] for i in range(0,len(d)-192,192)))"
-```
-
-## Mirakurun につなぐ
-
-`wa7600.py` は Mirakurun のチューナーコマンドです。チャンネル一覧と、復号した TS を stdout に出す 2 つのモードがあります。BonDriver は Windows の DLL なので、Linux の Mirakurun ではコマンドとして差し込むのが素直です（EDCB/KonomiTV も Mirakurun 経由で動きます）。
+Mirakurun のチューナーとして使うためのコマンドです。BonDriver は Windows の DLL なので、Linux の Mirakurun ではコマンドとして差し込むのが素直です（EDCB/KonomiTV も Mirakurun 経由で動きます）。
 
 ```bash
 export WA7600_HOST=192.168.0.96
 export WA7600_CREDENTIALS=/path/to/credentials.env
 
-python wa7600.py channels     # channels.yml の断片
-python wa7600.py rec 22414323 # 復号した TS を stdout へ
+uv run wa7600-dtcp channels     # channels.yml の断片
+uv run wa7600-dtcp rec 22414323 # 復号した TS を stdout へ
+uv run wa7600-dtcp serve        # 復号した TS を http://<自分>:47622/<HCHANNEL>.ts で配信
 ```
 
-`channels` の出力を Mirakurun の `channels.yml` に足し、`tuners.yml` に次の 1 件を足します。
+| 環境変数 | 内容 |
+|---|---|
+| `WA7600_HOST` | STB の IP（必須） |
+| `WA7600_CREDENTIALS` | 証明書ペアの env ファイル。無指定なら `PYDTCPIP_CERTIFICATE` / `PYDTCPIP_PRIVATE_KEY` 環境変数を使う |
+| `WA7600_TUNERS` | `serve` の同時接続数（既定 1） |
+| `WA7600_COOLDOWN` | `serve` が切断後に次の配信を受けるまでの秒数（既定 8） |
+| `WA7600_HTTP_PORT` | `serve` の待ち受けポート（既定 47622） |
+
+STB の ContentDirectory を Browse して DR モード（`profile=0`）の `res` を集め、その URL を pydtcpip で復号します。URL は次の形で、`HCHANNEL` の ID をチャンネルとして扱います。
+
+```
+http://192.168.0.96:9000/web/tuner/HCHANNEL:<id>.ts?profile=0?CONTENTPROTECTIONTYPE=DTCP1&DTCP1HOST=192.168.0.96&DTCP1PORT=9001
+```
+
+STB の出力は 4 バイトのヘッダ付き（192 バイト周期）なので、188 バイト TS に直してから出します。
+
+## Mirakurun につなぐ
+
+`channels` の出力を Mirakurun の `channels.yml` に足し、`tuners.yml` に次の 1 件を足します。Mirakurun は種別だけでチューナーを選ぶので、他のチューナーと取り合わないよう `channels.yml` に足すチャンネルの `type` は `SKY` に書き換えます。
 
 ```yaml
 - name: WA-7600
-  types: [GR, BS, CS]
-  command: curl -sfN "http://127.0.0.1:47622/<channel>.ts"
+  types: [SKY]
+  command: curl -sfN http://127.0.0.1:47622/<channel>.ts
   isDisabled: false
 ```
 
-`channel` には HCHANNEL の ID が入ります。DR モード（`profile=0`）のみ使います。`<channel>` は Mirakurun が置換します（`%channel%` ではない）。
-
-`serve` は同時接続を `WA7600_TUNERS`（既定 1）に制限し、切断後 `WA7600_COOLDOWN` 秒（既定 8）待ってから次を受けます。
+`<channel>` は Mirakurun が HCHANNEL の ID に置換します（`%channel%` ではない）。
 
 ## 制限
 
 - STB は 2 本まで同時に張れることを実測で確認しましたが、セッションを繰り返すと不安定になります。既定は 1 本 (`WA7600_TUNERS`) で、余裕があるときだけ 2 にしてください。切断後しばらく次の配信を受け付けないこともあります。Mirakurun のサービススキャンのタイムアウトは既定 20 秒では足りないため、フォーク側で 90 秒に延ばしています
 - ストリームに EIT が含まれないため、EPG（番組表）は空です。視聴とチャンネル指定の受信はできます
-- NIT / SDT / PAT は `serve` が合成しています。サービス名は ARIB 文字符号で入れています
+- NIT / SDT / PAT は合成しています。サービス名は ARIB 文字符号で入れています
 
 `docker-dtv-aio-server` への組み込みは別リポジトリ側で行います。
 

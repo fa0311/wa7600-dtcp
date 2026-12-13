@@ -1,5 +1,4 @@
-sample.m2ts
-sample188.ts
 credentials.env
 credentials/
 __pycache__/
+.venv/
