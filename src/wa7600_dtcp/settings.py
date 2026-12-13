@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     host: str
     # 証明書ペアの env ファイル (無指定なら pydtcpip の既定の場所か PYDTCPIP_* 環境変数)
     credentials: Path | None = None
+    # serve が配信して分かったサービスの ID を残す YAML (無指定なら残さない)
+    services: Path | None = None
     # serve の同時接続数
     tuners: int = 1
     # serve が切断後に次の配信を受けるまでの秒数

@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from pydtcpip import DeviceCredentials, DLNAError, DTCPClient
 
 from wa7600_dtcp.channels import Channel
-from wa7600_dtcp.psi import PSIInjector, parse_pat
+from wa7600_dtcp.psi import Program, PSIInjector, parse_pat
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,8 +24,9 @@ RETRY_INTERVAL = 5
 class Remuxer:
     """M2TS を TS に直し、PSI を足す。"""
 
-    def __init__(self, channel: Channel) -> None:
+    def __init__(self, channel: Channel, on_program: Callable[[Program], None]) -> None:
         self._channel = channel
+        self._on_program = on_program
         self._buffer = bytearray()
         self._injector: PSIInjector | None = None
         self._count = 0
@@ -36,6 +37,7 @@ class Remuxer:
             # 最初の PAT から TSID / サービス ID / PMT PID を取る
             if self._injector is None and (program := parse_pat(packet)) is not None:
                 self._injector = PSIInjector(program, self._channel.type, self._channel.name)
+                self._on_program(program)
                 output += self._injector.packets()
             output += packet
             if self._injector is not None:
@@ -67,10 +69,15 @@ class Remuxer:
             del buffer[:M2TS_PACKET_SIZE]
 
 
-async def stream(channel: Channel, credentials: DeviceCredentials, write: Callable[[bytes], Awaitable[None]]) -> None:
-    """復号した TS を write に渡し続ける。"""
+async def stream(
+    channel: Channel,
+    credentials: DeviceCredentials,
+    write: Callable[[bytes], Awaitable[None]],
+    on_program: Callable[[Program], None] = lambda _: None,
+) -> None:
+    """復号した TS を write に渡し続ける。最初の PAT を読んだら on_program を呼ぶ。"""
     loop = asyncio.get_running_loop()
-    remuxer = Remuxer(channel)
+    remuxer = Remuxer(channel, on_program)
     has_received = False
 
     async with asyncio.timeout(STALL_TIMEOUT) as stall, DTCPClient(credentials, timeout=15) as client:

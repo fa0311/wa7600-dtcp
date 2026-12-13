@@ -2,11 +2,14 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 from aiohttp import web
 from pydtcpip import PyDTCPIPError
 
-from wa7600_dtcp.channels import list_channels
+from wa7600_dtcp.channels import Channel, list_channels
+from wa7600_dtcp.psi import Program
+from wa7600_dtcp.services import ServiceStore
 from wa7600_dtcp.settings import Settings
 from wa7600_dtcp.stream import stream
 
@@ -17,7 +20,12 @@ def serve(settings: Settings) -> None:
     """`/<HCHANNEL>.ts` で復号した TS を配信する。"""
     credentials = settings.load_credentials()
     channels = {channel.id: channel for channel in asyncio.run(list_channels(settings.host))}
+    services = ServiceStore(settings.services) if settings.services is not None else None
     semaphore = asyncio.Semaphore(settings.tuners)
+
+    def record(channel: Channel, program: Program) -> None:
+        if services is not None:
+            services.record(channel, program)
 
     @asynccontextmanager
     async def session() -> AsyncIterator[None]:
@@ -36,7 +44,7 @@ def serve(settings: Settings) -> None:
         await response.prepare(request)
         async with session():
             try:
-                await stream(channel, credentials, response.write)
+                await stream(channel, credentials, response.write, partial(record, channel))
             except ConnectionResetError:
                 pass
             except (PyDTCPIPError, TimeoutError) as error:

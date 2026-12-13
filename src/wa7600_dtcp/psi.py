@@ -1,6 +1,7 @@
 """STB のストリームは PAT と PMT しか持たないため、Mirakurun がサービスを認識できるよう最低限の PSI を足す。"""
 
 import struct
+import unicodedata
 from dataclasses import dataclass
 
 from fastcrc import crc32
@@ -10,8 +11,13 @@ from wa7600_dtcp.channels import ChannelType
 PAT_PID = 0x00
 NIT_PID = 0x10
 SDT_PID = 0x11
-NETWORK_IDS: dict[ChannelType, int] = {"GR": 1, "BS": 2, "CS": 3}
+# BS は実際の値。地上波は放送局ごとに違い、同じ値にすると既存の地上波チューナーのサービスと重なるので仮の値にする
+# ＣＡＴＶ はケーブルテレビのリマックスの値で、STB からは確かめられない
+NETWORK_IDS: dict[ChannelType, int] = {"GR": 0x0001, "BS": 0x0004, "CS": 0xFFFE}
 PROVIDER = b"WA-7600"
+_FULLWIDTH = {0x20: 0x3000} | {code: code + 0xFEE0 for code in range(0x21, 0x7F)}
+# Windows 系の符号位置で来る記号を JIS X 0208 の符号位置に寄せる
+_JIS_X_0208 = str.maketrans("－～∥￠￡￢", "−〜‖¢£¬")
 
 
 @dataclass(frozen=True)
@@ -48,8 +54,10 @@ def _packet(pid: int, section: bytes, counter: int) -> bytes:
 
 
 def _arib(text: str) -> bytes:
-    """ARIB の文字符号 (ESC で GL を英数と JIS 漢字に切り替える) にする。"""
-    return b"\x1b(B" + text.encode("iso2022_jp", errors="replace")
+    """ARIB の既定の状態 (漢字集合) で読めるよう、全角に揃えて JIS X 0208 にする。"""
+    text = unicodedata.normalize("NFKC", text).translate(_FULLWIDTH).translate(_JIS_X_0208)
+    encoded = (char.encode("euc_jp", errors="ignore") for char in text)
+    return bytes(byte & 0x7F for char in encoded if len(char) == 2 for byte in char)
 
 
 class PSIInjector:
