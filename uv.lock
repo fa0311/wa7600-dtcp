@@ -917,7 +917,7 @@ wheels = [
 [[package]]
 name = "pydtcpip"
 version = "1.0.3"
-source = { git = "https://github.com/fa0311/pydtcpip#00700672ae0dbc7c8915dfa78548bd9b277432f5" }
+source = { git = "https://github.com/fa0311/pydtcpip?branch=v1.0.3#00700672ae0dbc7c8915dfa78548bd9b277432f5" }
 dependencies = [
     { name = "aiohttp" },
     { name = "cryptography" },
@@ -1105,7 +1105,7 @@ requires-dist = [
     { name = "aiohttp" },
     { name = "fastcrc" },
     { name = "pydantic-settings" },
-    { name = "pydtcpip", git = "https://github.com/fa0311/pydtcpip" },
+    { name = "pydtcpip", git = "https://github.com/fa0311/pydtcpip?branch=v1.0.3" },
     { name = "pyyaml" },
     { name = "typer" },
 ]

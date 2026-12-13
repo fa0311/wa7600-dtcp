@@ -19,7 +19,7 @@ dependencies = [
 wa7600-dtcp = "wa7600_dtcp.__main__:app"
 
 [tool.uv.sources]
-pydtcpip = { git = "https://github.com/fa0311/pydtcpip" }
+pydtcpip = { git = "https://github.com/fa0311/pydtcpip", branch = "v1.0.3" }
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]
