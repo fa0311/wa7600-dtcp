@@ -7,8 +7,9 @@ import typer
 import yaml
 
 from wa7600_dtcp.channels import list_channels
+from wa7600_dtcp.epg import run as run_epg
 from wa7600_dtcp.server import serve as run_server
-from wa7600_dtcp.settings import Settings
+from wa7600_dtcp.settings import EpgSettings, Settings
 from wa7600_dtcp.stream import stream
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -50,6 +51,12 @@ def rec(channel: str) -> None:
 def serve() -> None:
     """復号した TS を HTTP で配信する。"""
     run_server(Settings())
+
+
+@app.command()
+def epg() -> None:
+    """J:COM の番組表サイトの番組表を EDCB に入れ続ける。"""
+    asyncio.run(run_epg(EpgSettings()))
 
 
 if __name__ == "__main__":

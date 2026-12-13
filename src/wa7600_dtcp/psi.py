@@ -42,18 +42,23 @@ def parse_pat(packet: bytes) -> Program | None:
     return None
 
 
-def _section(table_id: int, extension: int, body: bytes) -> bytes:
-    payload = struct.pack(">HBBB", extension, 0xC1, 0, 0) + body
-    section = struct.pack(">BH", table_id, 0xB000 | len(payload) + 4) + payload
-    return section + crc32.mpeg_2(section).to_bytes(4)
+def section(table_id: int, extension: int, body: bytes, number: int = 0, last: int = 0) -> bytes:
+    payload = struct.pack(">HBBB", extension, 0xC1, number, last) + body
+    head = struct.pack(">BH", table_id, 0xB000 | len(payload) + 4) + payload
+    return head + crc32.mpeg_2(head).to_bytes(4)
 
 
-def _packet(pid: int, section: bytes, counter: int) -> bytes:
-    header = struct.pack(">BHB", 0x47, 0x4000 | pid, 0x10 | counter)
-    return header + (b"\x00" + section).ljust(184, b"\xff")
+def packetize(pid: int, data: bytes, counter: int) -> bytes:
+    """セクションを TS パケットに分ける。counter は先頭パケットの巡回カウンタ。"""
+    payload = b"\x00" + data
+    return b"".join(
+        struct.pack(">BHB", 0x47, (0x0000 if offset else 0x4000) | pid, 0x10 | (counter + offset // 184) & 0x0F)
+        + payload[offset : offset + 184].ljust(184, b"\xff")
+        for offset in range(0, len(payload), 184)
+    )
 
 
-def _arib(text: str) -> bytes:
+def arib(text: str) -> bytes:
     """ARIB の既定の状態 (漢字集合) で読めるよう、全角に揃えて JIS X 0208 にする。"""
     text = unicodedata.normalize("NFKC", text).translate(_FULLWIDTH).translate(_JIS_X_0208)
     encoded = (char.encode("euc_jp", errors="ignore") for char in text)
@@ -66,7 +71,7 @@ class PSIInjector:
     def __init__(self, program: Program, type: ChannelType, name: str) -> None:
         network_id = NETWORK_IDS[type]
         pat = struct.pack(">HHHH", 0, 0xE000 | NIT_PID, program.service_id, 0xE000 | program.pmt_pid)
-        service_name = _arib(name)
+        service_name = arib(name)
         descriptor = (
             bytes([0x48, 3 + len(PROVIDER) + len(service_name), 0x01, len(PROVIDER)])
             + PROVIDER
@@ -75,13 +80,13 @@ class PSIInjector:
         )
         service = struct.pack(">HBH", program.service_id, 0xFC, 0x8000 | len(descriptor)) + descriptor
         self._sections = {
-            PAT_PID: _section(0x00, program.transport_stream_id, pat),
-            NIT_PID: _section(0x40, network_id, bytes(4)),
-            SDT_PID: _section(0x42, program.transport_stream_id, struct.pack(">HB", network_id, 0xFF) + service),
+            PAT_PID: section(0x00, program.transport_stream_id, pat),
+            NIT_PID: section(0x40, network_id, bytes(4)),
+            SDT_PID: section(0x42, program.transport_stream_id, struct.pack(">HB", network_id, 0xFF) + service),
         }
         self._counter = 0
 
     def packets(self) -> bytes:
-        packets = b"".join(_packet(pid, section, self._counter) for pid, section in self._sections.items())
+        packets = b"".join(packetize(pid, data, self._counter) for pid, data in self._sections.items())
         self._counter = (self._counter + 1) & 0x0F
         return packets

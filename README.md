@@ -35,16 +35,21 @@ export WA7600_CREDENTIALS=/path/to/credentials.env
 uv run wa7600-dtcp channels     # channels.yml の断片
 uv run wa7600-dtcp rec 22414323 # 復号した TS を stdout へ
 uv run wa7600-dtcp serve        # 復号した TS を http://<自分>:47622/<HCHANNEL>.ts で配信
+uv run wa7600-dtcp epg          # J:COM の番組表サイトの番組表を EDCB に入れ続ける
 ```
 
 | 環境変数 | 内容 |
 |---|---|
-| `WA7600_HOST` | STB の IP（必須） |
+| `WA7600_HOST` | STB の IP（`epg` 以外で必須） |
 | `WA7600_CREDENTIALS` | 証明書ペアの env ファイル。無指定なら `PYDTCPIP_CERTIFICATE` / `PYDTCPIP_PRIVATE_KEY` 環境変数を使う |
 | `WA7600_SERVICES` | `serve` が配信して分かったネットワーク ID / TSID / サービス ID を残す YAML。EDCB の `ChSet5.txt` を作るのに使える（無指定なら残さない） |
 | `WA7600_TUNERS` | `serve` の同時接続数（既定 1） |
 | `WA7600_COOLDOWN` | `serve` が切断後に次の配信を受けるまでの秒数（既定 8） |
 | `WA7600_HTTP_PORT` | `serve` の待ち受けポート（既定 47622） |
+| `WA7600_EPG_DIR` | `epg` が書く EDCB の `Setting/EpgData`（`epg` で必須。`WA7600_SERVICES` も必須） |
+| `WA7600_EDCB_HOST` / `WA7600_EDCB_PORT` | `epg` が番組表を読み直させる EpgTimerSrv（ホストは必須、ポートは既定 4510） |
+| `WA7600_GUIDE_AREA` | J:COM の番組表サイトの地域（既定 108） |
+| `WA7600_EPG_INTERVAL` | `epg` が番組表を取り直す間隔の時間数（既定 6） |
 
 STB の ContentDirectory を Browse して DR モード（`profile=0`）の `res` を集め、その URL を pydtcpip で復号します。URL は次の形で、`HCHANNEL` の ID をチャンネルとして扱います。
 
@@ -67,10 +72,14 @@ STB の出力は 4 バイトのヘッダ付き（192 バイト周期）なので
 
 `<channel>` は Mirakurun が HCHANNEL の ID に置換します（`%channel%` ではない）。
 
+## 番組表
+
+STB はストリームにも DLNA にも番組表を出さないので、`epg` が [J:COM の番組表サイト](https://tvguide.myjcom.jp/) から BS / ＣＡＴＶ の 8 日分を取ります。`WA7600_SERVICES` のサービスをサービス ID で突き合わせ、EIT[schedule] を収めた TS を `<ネットワーク ID><TSID>_epg.dat` として `WA7600_EPG_DIR` に書き、EpgTimerSrv に読み直させます。EDCB は 7 日より古い `EpgData` を消すので、動かし続ける必要があります。
+
 ## 制限
 
 - STB は 2 本まで同時に張れることを実測で確認しましたが、セッションを繰り返すと不安定になります。既定は 1 本 (`WA7600_TUNERS`) で、余裕があるときだけ 2 にしてください。切断後しばらく次の配信を受け付けないこともあります。Mirakurun のサービススキャンのタイムアウトは既定 20 秒では足りないため、フォーク側で 90 秒に延ばしています
-- ストリームに EIT が含まれないため、EPG（番組表）は空です。視聴とチャンネル指定の受信はできます
+- 番組表は番組名・番組記述・ジャンルだけです。J:COM の番組表サイトに無いサブチャンネルと地上波には付きません
 - NIT / SDT / PAT は合成しています。サービス名は ARIB 文字符号で入れています。ネットワーク ID は BS が 4、ＣＡＴＶ が 0xFFFE（ケーブルテレビのリマックスの値で、STB からは確かめられない）、地上波は既存の地上波チューナーと重ならないよう仮の 1 です
 
 `docker-dtv-aio-server` への組み込みは別リポジトリ側で行います。

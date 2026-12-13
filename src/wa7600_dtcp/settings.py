@@ -24,3 +24,21 @@ class Settings(BaseSettings):
 
     def load_credentials(self) -> DeviceCredentials:
         return DeviceStore().load_credentials(self.credentials)
+
+
+class EpgSettings(BaseSettings):
+    """epg が環境変数 `WA7600_*` から読む設定。"""
+
+    model_config = SettingsConfigDict(env_prefix="WA7600_")
+
+    # serve が残したサービスの YAML
+    services: Path
+    # EDCB の Setting/EpgData
+    epg_dir: Path
+    # 番組表を読み直させる EpgTimerSrv
+    edcb_host: str
+    edcb_port: int = 4510
+    # J:COM の番組表サイトの地域
+    guide_area: int = 108
+    # 番組表を取り直す間隔の時間数。EDCB は 7 日より古い EpgData を消す
+    epg_interval: float = 6
