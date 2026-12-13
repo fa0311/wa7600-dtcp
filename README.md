@@ -1,0 +1,109 @@
+# wa7600-dtcp
+
+HUMAX **WA-7600**（J:COM の Smart J:COM Box）が LAN に出す **DTCP-IP 配信**を PC で受信し、復号できるか調べた記録です。結論は「同一 L2 にいればできる」で、実際に復号した映像まで確認しています。
+
+自作部分は MIT です。調査は自分が所有する実機に対して行いました。
+
+## 結論
+
+- DTCP-IP の相互認証（AKE）は通る。添付の証明書ペアで成立し、SRM も受け取れる
+- 同一サブネットからなら、メディアの HEAD が `200` + `Content-Type: application/x-dtcp1` を返し、GET で暗号化ストリームが流れる
+- pydtcpip で復号した出力は MPEG-2 TS としてそのまま解釈できる（映像・音声・字幕とも破綻なし）
+- **STB への「録画機器の登録」は不要**。ストリーミングなのでコピー回数も消費しない
+
+## 前提
+
+- クライアントは **STB と同じ L2（192.168.0.0/24 側）** に置く必要がある
+  - 別セグメント（ルータ越し）だと、SSDP の M-SEARCH が届かず、メディアの 9000 も TCP は受けるが応答しない
+  - ルータの NAT 越しでも AKE 自体は成功するため、認証だけでは切り分けられない
+- Python 3.13 以上と [pydtcpip](https://github.com/tsukumijima/pydtcpip) が必要
+- DTCP-IP の証明書ペア（88 バイト証明書 + 20 バイト秘密鍵）が必要。**本リポジトリには含めない**ので、次の形式の env ファイルを自分で用意する
+
+```dotenv
+PYDTCPIP_CERTIFICATE=<証明書の hex>
+PYDTCPIP_PRIVATE_KEY=<秘密鍵の hex>
+```
+
+## 使い方
+
+```bash
+uv venv && uv pip install pydtcpip
+```
+
+STB の ContentDirectory を Browse して、`res` の URL を取ります（`pydtcpip discover` などでも可）。URL は次の形です。
+
+```
+http://192.168.0.96:9000/web/tuner/HCHANNEL:<id>.ts?profile=0?CONTENTPROTECTIONTYPE=DTCP1&DTCP1HOST=192.168.0.96&DTCP1PORT=9001
+```
+
+その URL を `pull.py` に渡すと、復号しながら `sample.m2ts` に保存します。
+
+```bash
+python pull.py "<res の URL>" credentials.env 6000000
+```
+
+出力は 4 バイトの ATS ヘッダ付き（192 バイト周期）です。188 バイト TS にするには先頭 4 バイトを捨てます。
+
+```bash
+python -c "d=open('sample.m2ts','rb').read();open('out.ts','wb').write(b''.join(d[i+4:i+192] for i in range(0,len(d)-192,192)))"
+```
+
+## Mirakurun につなぐ
+
+`wa7600.py` は Mirakurun のチューナーコマンドです。チャンネル一覧と、復号した TS を stdout に出す 2 つのモードがあります。BonDriver は Windows の DLL なので、Linux の Mirakurun ではコマンドとして差し込むのが素直です（EDCB/KonomiTV も Mirakurun 経由で動きます）。
+
+```bash
+export WA7600_HOST=192.168.0.96
+export WA7600_CREDENTIALS=/path/to/credentials.env
+
+python wa7600.py channels     # channels.yml の断片
+python wa7600.py rec 22414323 # 復号した TS を stdout へ
+```
+
+`channels` の出力を Mirakurun の `channels.yml` に足し、`tuners.yml` に次の 1 件を足します。
+
+```yaml
+- name: WA-7600
+  types: [GR, BS, CS]
+  command: python /app/wa7600.py rec %channel%
+  isDisabled: false
+```
+
+`channel` には HCHANNEL の ID が入ります。DR モード（`profile=0`）のみ使います。
+
+`docker-dtv-aio-server` への組み込みは別リポジトリ側で行います。
+
+`lan_fake.py` は STB の機器一覧に自分を出すための最小限のダミーです。復号だけなら不要です。
+
+## 参考
+
+- [pydtcpip](https://github.com/tsukumijima/pydtcpip) — DTCP-IP の実装
+- [BonDriver_pydtcpip](https://github.com/tototaku-k/BonDriver_pydtcpip) — Windows/TVTest 向け BonDriver。M2TS → TS の再同期処理を参考にした
+- [SonyNasne-DTCP](https://github.com/mar1mo-41414/SonyNasne-DTCP) — 別機種での解析例
+
+## 観測したポート
+
+| ポート | 内容 |
+|---|---|
+| 9000 | メディア配信（同一サブネットからのみ応答） |
+| 9001 / 9998 | DTCP-IP AKE |
+| 50001 | ContentDirectory / ConnectionManager |
+| 55200 | MediaRenderer |
+| 56789 / 56790 | DIAL |
+| 56997 | JLabs 系。常に 412 を返す（役割不明） |
+
+## 分かっていないこと
+
+- 56997 が常に 412 を返す理由と役割
+- 9998 の役割（AKE は成立する）
+- Move（ダビング）。実機に録画が無く未検証
+- レコーダー登録時の DLPA（`X_DtcpPlus` / RSRegiSocket）の要否
+
+## 法的な扱い
+
+- 本リポジトリのコードは MIT（[LICENSE](LICENSE)）。pydtcpip は依存で、コードは同梱していない
+- DTCP-IP、DLNA などは各団体の商標。本リポジトリは非公式で、DTLA・J:COM・HUMAX 等と提携していない
+- ファームウェアやバイナリは含めない
+- `credentials/` の証明書ペアは非公式に流通しているもの。出所・再配布可否・安全性は保証しない。秘密鍵を含むので各自の判断で扱う。本リポジトリには含めていない
+- `frame.png` は放送画面の 1 フレーム。録画 TS 自体は同梱していない
+- 対象は自分で所有する機器と、自分で録画・視聴する番組に限る
