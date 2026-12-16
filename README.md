@@ -26,10 +26,9 @@ PYDTCPIP_PRIVATE_KEY=<秘密鍵の hex>
 
 ## 使い方
 
-Mirakurun のチューナーとして使うためのコマンドです。BonDriver は Windows の DLL なので、Linux の Mirakurun ではコマンドとして差し込むのが素直です（EDCB/KonomiTV も Mirakurun 経由で動きます）。
+Mirakurun のチューナーとして使うためのコマンドです。STB は UPnP (SSDP) で機種名から探すので、IP の指定は要りません。BonDriver は Windows の DLL なので、Linux の Mirakurun ではコマンドとして差し込むのが素直です（EDCB/KonomiTV も Mirakurun 経由で動きます）。
 
 ```bash
-export WA7600_HOST=192.168.0.96
 export WA7600_CREDENTIALS=/path/to/credentials.env
 
 uv run wa7600-dtcp channels     # channels.yml の断片
@@ -40,7 +39,6 @@ uv run wa7600-dtcp epg          # J:COM の番組表サイトの番組表を EDC
 
 | 環境変数 | 内容 |
 |---|---|
-| `WA7600_HOST` | STB の IP（`epg` 以外で必須） |
 | `WA7600_CREDENTIALS` | 証明書ペアの env ファイル。無指定なら `PYDTCPIP_CERTIFICATE` / `PYDTCPIP_PRIVATE_KEY` 環境変数を使う |
 | `WA7600_SERVICES` | `serve` が配信して分かったネットワーク ID / TSID / サービス ID を残す YAML。EDCB の `ChSet5.txt` を作るのに使える（無指定なら残さない） |
 | `WA7600_TUNERS` | `serve` の同時接続数（既定 1） |

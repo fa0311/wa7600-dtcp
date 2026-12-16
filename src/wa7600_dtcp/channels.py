@@ -2,11 +2,11 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from pydtcpip import DLNAClient, Recording, Resource
+from pydtcpip import DLNAClient, DLNAError, Recording, Resource
 
 type ChannelType = Literal["GR", "BS", "CS"]
 
-DESCRIPTION_URL = "http://{host}:50001/"
+MODEL_NAME = "WA-7600"
 TUNER_ROOT = "0\\tuner"
 # 圧縮モードは使わない
 MODE = "ＤＲモード"
@@ -22,11 +22,14 @@ class Channel:
     resource: Resource
 
 
-async def list_channels(host: str) -> list[Channel]:
-    """STB の ContentDirectory から DR モードのチャンネルを集める。"""
+async def list_channels() -> list[Channel]:
+    """LAN の STB を UPnP で探し、ContentDirectory から DR モードのチャンネルを集める。"""
     channels: list[Channel] = []
     async with DLNAClient() as client:
-        server = await client.get_server(DESCRIPTION_URL.format(host=host))
+        servers = [server for server in await client.discover() if server.description.model_name == MODEL_NAME]
+        if not servers:
+            raise DLNAError(f"LAN に {MODEL_NAME} が見つかりません")
+        server = servers[0]
         for group in await server.browse_all(TUNER_ROOT):
             if group.title not in GROUPS:
                 continue

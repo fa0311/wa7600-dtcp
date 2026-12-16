@@ -9,8 +9,6 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="WA7600_")
 
-    # STB の IP
-    host: str
     # 証明書ペアの env ファイル (無指定なら pydtcpip の既定の場所か PYDTCPIP_* 環境変数)
     credentials: Path | None = None
     # serve が配信して分かったサービスの ID を残す YAML (無指定なら残さない)

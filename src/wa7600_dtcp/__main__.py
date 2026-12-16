@@ -24,7 +24,7 @@ def main() -> None:
 @app.command()
 def channels() -> None:
     """Mirakurun の channels.yml の断片を出す。"""
-    found = asyncio.run(list_channels(Settings().host))
+    found = asyncio.run(list_channels())
     entries = [{"name": channel.name, "type": channel.type, "channel": channel.id} for channel in found]
     yaml.safe_dump(entries, sys.stdout, allow_unicode=True, sort_keys=False)
 
@@ -38,7 +38,7 @@ def rec(channel: str) -> None:
         sys.stdout.buffer.write(data)
 
     async def run() -> None:
-        found = {item.id: item for item in await list_channels(settings.host)}
+        found = {item.id: item for item in await list_channels()}
         if channel not in found:
             raise typer.BadParameter(f"STB に無いチャンネルです: {channel}")
         await stream(found[channel], settings.load_credentials(), write)
